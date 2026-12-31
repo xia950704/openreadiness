@@ -30,7 +30,13 @@ struct CSVExport: Transferable, Sendable {
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .commaSeparatedText) { export in
             // Temporary directory: the system cleans it up; the file exists only for the share.
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(export.fileName)
+            // Use a dedicated subdirectory and remove old exports to avoid residue buildup.
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("OpenReadinessExports", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let old = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                for url in old { try? FileManager.default.removeItem(at: url) }
+            }
+            let url = dir.appendingPathComponent(export.fileName)
             try Data(export.text().utf8).write(to: url, options: [.atomic, .completeFileProtection])
             return SentTransferredFile(url)
         }

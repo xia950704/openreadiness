@@ -13,6 +13,8 @@ enum SnapshotStore {
         UserDefaults(suiteName: appGroup) ?? .standard
     }
 
+    /// Stores a JSON-encoded snapshot in App Group defaults for widgets/complications.
+    /// Note: App Group containers are readable by the app's extensions; keep payload minimal.
     static func save(_ snapshot: ReadinessSnapshot) {
         guard let data = try? snapshot.encoded() else { return }
         defaults.set(data, forKey: key)
@@ -21,6 +23,11 @@ enum SnapshotStore {
     static func load() -> ReadinessSnapshot? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? ReadinessSnapshot.decode(data)
+    }
+
+    /// Remove persisted snapshot (e.g. on sign-out/data clear paths if added later).
+    static func clear() {
+        defaults.removeObject(forKey: key)
     }
 }
 

@@ -147,6 +147,27 @@ enum ExportFixture {
         }
     }
 
+    @Test func rejectsMalformedDates() {
+        #expect(ExportDates.parse("2026-13-24 21:03:11 +0000") == nil)
+        #expect(ExportDates.parse("2026-09-24 25:03:11 +0000") == nil)
+        #expect(ExportDates.parse("2026-09-24 21:99:11 +0000") == nil)
+        #expect(ExportDates.parse("2026-09-24 21:03:11 *0000") == nil)
+    }
+
+    @Test func enforcesRecordLimit() {
+        let xml = """
+        <?xml version=\"1.0\" encoding=\"UTF-8\"?>
+        <HealthData locale=\"en_US\">
+         <ExportDate value=\"2026-09-25 15:34:00 +0000\"/>
+         <Record type=\"HKQuantityTypeIdentifierHeartRate\" sourceName=\"Watch\" unit=\"count/min\" startDate=\"2026-09-24 02:05:00 +0000\" endDate=\"2026-09-24 02:05:00 +0000\" value=\"50\"/>
+         <Record type=\"HKQuantityTypeIdentifierHeartRate\" sourceName=\"Watch\" unit=\"count/min\" startDate=\"2026-09-24 02:10:00 +0000\" endDate=\"2026-09-24 02:10:00 +0000\" value=\"54\"/>
+        </HealthData>
+        """
+        #expect(throws: (any Error).self) {
+            try AppleHealthExport.parse(data: Data(xml.utf8), calendar: ExportFixture.calendar, maxRecords: 1)
+        }
+    }
+
     @Test func activityNames() {
         #expect(ExportTypes.activityName("HKWorkoutActivityTypeFunctionalStrengthTraining") == "Functional Strength Training")
         #expect(ExportTypes.activityName("HKWorkoutActivityTypeHighIntensityIntervalTraining") == "HIIT")

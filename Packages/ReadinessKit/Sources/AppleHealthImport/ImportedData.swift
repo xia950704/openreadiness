@@ -106,7 +106,7 @@ public struct ImportedMetricsProvider: HealthMetricsProvider {
 
 /// Stores one imported export on device so it's parsed once, not at every launch.
 ///
-/// Binary property list (compact, fast to decode), written atomically with iOS file protection.
+/// Binary property list (compact, fast to decode), written atomically with iOS data protection (until first user authentication).
 /// Removing it deletes the only copy the app holds.
 public enum ImportedDataFile {
     public static var defaultURL: URL {

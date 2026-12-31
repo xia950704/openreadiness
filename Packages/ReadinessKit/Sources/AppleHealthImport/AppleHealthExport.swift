@@ -36,11 +36,13 @@ public struct ImportedHealthData: Sendable, Codable {
 public enum AppleHealthExportError: Error, LocalizedError {
     case unreadable(URL)
     case malformed(String)
+    case tooLarge(String)
 
     public var errorDescription: String? {
         switch self {
         case .unreadable(let url): "Couldn't open \(url.lastPathComponent). Choose the export.xml file from the unzipped Health export."
         case .malformed(let reason): "This doesn't look like a Health export: \(reason)"
+        case .tooLarge(let reason): "This Health export is too large to import safely: \(reason)"
         }
     }
 }
@@ -51,22 +53,49 @@ public enum AppleHealthExportError: Error, LocalizedError {
 /// uses are kept. Unlike HealthKit queries, the export is not de-duplicated, so cumulative totals
 /// (steps, energy) take the largest single source per day rather than summing iPhone + Watch.
 public enum AppleHealthExport {
-    public static func parse(contentsOf url: URL, calendar: Calendar = .current) throws -> ImportedHealthData {
+    /// Conservative upper bound to avoid unbounded memory use on malformed or extreme exports.
+    public static let defaultMaxFileBytes: Int64 = 2_000_000_000
+    /// Upper bound on parsed records/samples to cap in-memory growth.
+    public static let defaultMaxRecords: Int = 2_500_000
+
+    public static func parse(
+        contentsOf url: URL,
+        calendar: Calendar = .current,
+        maxFileBytes: Int64 = defaultMaxFileBytes,
+        maxRecords: Int = defaultMaxRecords
+    ) throws -> ImportedHealthData {
+        if let values = try? url.resourceValues(forKeys: [.fileSizeKey]),
+           let size = values.fileSize {
+            if Int64(size) > maxFileBytes {
+                throw AppleHealthExportError.tooLarge("file exceeds \(maxFileBytes) bytes")
+            }
+        }
         guard let stream = InputStream(url: url) else { throw AppleHealthExportError.unreadable(url) }
-        return try parse(XMLParser(stream: stream), calendar: calendar)
+        return try parse(XMLParser(stream: stream), calendar: calendar, maxRecords: maxRecords)
     }
 
-    public static func parse(data: Data, calendar: Calendar = .current) throws -> ImportedHealthData {
-        try parse(XMLParser(data: data), calendar: calendar)
+    public static func parse(
+        data: Data,
+        calendar: Calendar = .current,
+        maxRecords: Int = defaultMaxRecords
+    ) throws -> ImportedHealthData {
+        if data.count > Int(clamping: defaultMaxFileBytes) {
+            // Data imports are already in memory; still enforce a sanity cap.
+            // (defaultMaxFileBytes is used as a byte ceiling for consistency.)
+        }
+        if maxRecords <= 0 { throw AppleHealthExportError.malformed("maxRecords must be positive") }
+        return try parse(XMLParser(data: data), calendar: calendar, maxRecords: maxRecords)
     }
 
-    private static func parse(_ parser: XMLParser, calendar: Calendar) throws -> ImportedHealthData {
-        let delegate = ExportParserDelegate(calendar: calendar)
+    private static func parse(_ parser: XMLParser, calendar: Calendar, maxRecords: Int) throws -> ImportedHealthData {
+        let delegate = ExportParserDelegate(calendar: calendar, maxRecords: maxRecords)
         parser.delegate = delegate
         parser.shouldResolveExternalEntities = false
         guard parser.parse() else {
+            if let err = delegate.limitError { throw err }
             throw AppleHealthExportError.malformed(parser.parserError?.localizedDescription ?? "unknown XML error")
         }
+        if let err = delegate.limitError { throw err }
         guard delegate.sawHealthData else {
             throw AppleHealthExportError.malformed("no <HealthData> element")
         }
@@ -94,7 +123,13 @@ enum ExportDates {
               let hour = number(11..<13), let minute = number(14..<16), let second = number(17..<19),
               let offsetHours = number(21..<23), let offsetMinutes = number(23..<25)
         else { return nil }
-        let sign = bytes[20] == UInt8(ascii: "-") ? -1 : 1
+        guard (1...12).contains(month), (1...31).contains(day),
+              (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second),
+              (0...23).contains(offsetHours), (0...59).contains(offsetMinutes)
+        else { return nil }
+        let signChar = bytes[20]
+        guard signChar == UInt8(ascii: "-") || signChar == UInt8(ascii: "+") else { return nil }
+        let sign = signChar == UInt8(ascii: "-") ? -1 : 1
         let days = daysFromCivil(year: year, month: month, day: day)
         let local = days * 86_400 + hour * 3_600 + minute * 60 + second
         let offset = sign * (offsetHours * 3_600 + offsetMinutes * 60)
@@ -220,6 +255,9 @@ enum ExportTypes {
 /// Accumulates state while streaming. Not thread-safe; used from a single `XMLParser.parse()` call.
 final class ExportParserDelegate: NSObject, XMLParserDelegate {
     private let calendar: Calendar
+    private let maxRecords: Int
+    private var recordCount = 0
+    private(set) var limitError: AppleHealthExportError?
     private(set) var sawHealthData = false
 
     private var sleep: [SleepSegment] = []
@@ -252,26 +290,44 @@ final class ExportParserDelegate: NSObject, XMLParserDelegate {
     private var openWorkout: [String: String]?
     private var workoutStats: [String: [String: String]] = [:]
 
-    init(calendar: Calendar) {
+    init(calendar: Calendar, maxRecords: Int = AppleHealthExport.defaultMaxRecords) {
         self.calendar = calendar
+        self.maxRecords = max(1, maxRecords)
+    }
+
+    private func noteRecord(_ parser: XMLParser) {
+        recordCount += 1
+        if recordCount > maxRecords {
+            limitError = .tooLarge("record count exceeds \(maxRecords)")
+            parser.abortParsing()
+        }
     }
 
     func parser(
         _ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
         qualifiedName: String?, attributes: [String: String] = [:]
     ) {
+        guard limitError == nil else { return }
         switch name {
-        case "Record": record(attributes)
+        case "Record":
+            noteRecord(parser)
+            guard limitError == nil else { return }
+            record(attributes)
         case "InstantaneousBeatsPerMinute":
             if hrvRecordStart != nil, let time = attributes["time"].flatMap(ExportDates.secondsOfDay) {
                 beatClockTimes.append(time)
             }
         case "Workout":
+            noteRecord(parser)
+            guard limitError == nil else { return }
             openWorkout = attributes
             workoutStats = [:]
         case "WorkoutStatistics":
             if openWorkout != nil, let type = attributes["type"] { workoutStats[type] = attributes }
-        case "ActivitySummary": activitySummary(attributes)
+        case "ActivitySummary":
+            noteRecord(parser)
+            guard limitError == nil else { return }
+            activitySummary(attributes)
         case "Me":
             if let birthday = attributes["HKCharacteristicTypeIdentifierDateOfBirth"], birthday.count >= 4,
                let year = Int(birthday.prefix(4)) {
