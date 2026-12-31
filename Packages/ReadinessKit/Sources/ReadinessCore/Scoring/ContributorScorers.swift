@@ -57,8 +57,10 @@ enum HRVScorer {
             let z = (zWeek.map { 0.7 * zToday + 0.3 * $0 } ?? zToday) * reliability
 
             let range = NormalRange(logBaseline: baseline)
+            let status = Self.statusLabel(z: z)
             var components = [
                 ScoreComponent(label: metric == \DayMetrics.hrvAllDay ? "Latest (\(label))" : "Last night (\(label))", value: "\(Format.number(value)) ms"),
+                ScoreComponent(label: "Status (estimate)", value: status, note: "Personal baseline comparison (not diagnosis)."),
                 ScoreComponent(
                     label: "Your normal",
                     value: "\(Format.number(range.median)) ms",
@@ -83,12 +85,20 @@ enum HRVScorer {
                 weight: ctx.configuration.weights[.hrv] ?? 0,
                 value: value,
                 normalRange: range,
-                headline: "\(Format.number(value)) ms · \(Format.relative(value, to: range.median)) your usual",
-                summaryPhrase: phrase(z: z, better: "HRV above your usual", worse: "HRV below your usual"),
+                headline: "\(status) · \(Format.number(value)) ms · \(Format.relative(value, to: range.median)) your usual",
+                summaryPhrase: "\(status.lowercased()) HRV vs your usual",
                 components: components
             )
         }
         return nil
+    }
+
+    static func statusLabel(z: Double) -> String {
+        switch z {
+        case ..<(-1.0): return "Low"
+        case ..<(-0.5): return "Slightly low"
+        default: return "Balanced"
+        }
     }
 }
 
@@ -251,14 +261,15 @@ enum TrainingLoadScorer {
             value: ratio,
             normalRange: NormalRange(low: 0.8, median: 1.05, high: 1.3),
             headline: "\(label) · last 7 days \(Format.number(ratio, digits: 2))× your usual",
-            summaryPhrase: subscore >= 70 ? "a manageable training load" : "a heavy recent training load",
+            summaryPhrase: "\(label.lowercased()) training load (\(Format.number(ratio, digits: 2))× usual)",
             components: [
+                ScoreComponent(label: "Load status (estimate)", value: label, note: "Based on acute:chronic ratio; personal reference, not diagnosis."),
                 ScoreComponent(label: "7-day average", value: "\(Format.number(acute)) \(unit)/day"),
                 ScoreComponent(label: "Previous 3 weeks", value: "\(Format.number(chronic)) \(unit)/day"),
                 ScoreComponent(
                     label: "Acute:chronic ratio",
                     value: Format.number(ratio, digits: 2),
-                    note: "\(label). 0.8–1.3 is the usual sweet spot"
+                    note: "\(label). 0.8–1.3 is a common reference range (not a guarantee)."
                 ),
                 ScoreComponent(
                     label: "Yesterday",

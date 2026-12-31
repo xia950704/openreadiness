@@ -66,6 +66,8 @@ public struct ReadinessEngine: Sendable {
         let confidence = (presentWeight / totalWeight) * maturity
 
         contributors.sort { $0.effectiveWeight > $1.effectiveWeight }
+        let recovery = RecoveryEstimator.estimate(ctx)
+        let tension = TensionEstimator.estimate(ctx)
         return ReadinessScore(
             day: ctx.today.day,
             score: score,
@@ -76,7 +78,9 @@ public struct ReadinessEngine: Sendable {
             confidence: confidence,
             isCalibrating: baselineNights < configuration.minimumBaselineNights,
             baselineNights: baselineNights,
-            summary: Self.summary(contributors: contributors, limitingFactor: limitingFactor)
+            summary: Self.summary(contributors: contributors, limitingFactor: limitingFactor),
+            recoveryEstimate: recovery,
+            tensionEstimate: tension
         )
     }
 

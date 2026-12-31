@@ -253,12 +253,18 @@ public struct ReadinessScore: Sendable, Hashable, Codable, Identifiable {
     public var isCalibrating: Bool
     public var baselineNights: Int
     public var summary: String
+    /// Optional estimate only; not medical advice and not a Garmin proprietary metric.
+    public var recoveryEstimate: RecoveryEstimate?
+    /// Optional physiological tension/stress-load estimate. NOT emotion recognition.
+    public var tensionEstimate: TensionEstimate?
 
     public var id: Date { day }
 
     public init(
         day: Date, score: Int, rawScore: Double, category: ReadinessCategory, contributors: [Contributor],
-        limitingFactor: ContributorKind?, confidence: Double, isCalibrating: Bool, baselineNights: Int, summary: String
+        limitingFactor: ContributorKind?, confidence: Double, isCalibrating: Bool, baselineNights: Int, summary: String,
+        recoveryEstimate: RecoveryEstimate? = nil,
+        tensionEstimate: TensionEstimate? = nil
     ) {
         self.day = day
         self.score = score
@@ -270,6 +276,8 @@ public struct ReadinessScore: Sendable, Hashable, Codable, Identifiable {
         self.isCalibrating = isCalibrating
         self.baselineNights = baselineNights
         self.summary = summary
+        self.recoveryEstimate = recoveryEstimate
+        self.tensionEstimate = tensionEstimate
     }
 
     public func contributor(_ kind: ContributorKind) -> Contributor? {
