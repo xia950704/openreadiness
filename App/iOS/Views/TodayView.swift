@@ -120,6 +120,36 @@ struct ScoreDetailContent: View {
                 }
             }
 
+            if let recovery = score.recoveryEstimate {
+                Card(title: "Recovery ETA (estimate)", systemImage: "clock.arrow.circlepath") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(recovery.label).font(.title3.bold())
+                        Text(recovery.reasons.joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Estimate only, based on personal trends. Not medical advice.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            if let tension = score.tensionEstimate {
+                Card(title: "Physiological tension (estimate)", systemImage: "waveform.path.ecg.rectangle") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(tension.label).font(.title3.bold())
+                        Text(tension.reasons.joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Text("Physiological load estimate from HRV/HR/sleep signals. Not emotion recognition or diagnosis.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
             if let sleep = metrics?.sleep {
                 Card(title: "Last night", systemImage: "moon.stars") {
                     VStack(alignment: .leading, spacing: 14) {
